@@ -1,0 +1,17 @@
+{
+  "description": "One Text Away — a text-message interviewer built on the Linq Partner API for Merry Shipmas · Online (NERDCONF).",
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "main": "src/server.js",
+  "name": "one-text-away",
+  "private": true,
+  "scripts": {
+    "mock": "node scripts/mock-harness.js",
+    "start": "node src/server.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "type": "commonjs",
+  "version": "0.1.0"
+}
