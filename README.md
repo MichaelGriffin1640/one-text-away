@@ -105,3 +105,74 @@ src/server.js     HTTP: /webhook, /, /reports/<id>, /healthz
 scripts/          mock harness, webhook subscription setup
 test/             node:test suite
 ```
+
+---
+
+# One Text Away 🎯（中文介绍）
+
+住在短信里的模拟面试官。给号码发一条短信，说清你想练的岗位，像真实聊天一样回答 5 道题，就能在对话里收到评分卡，外加一份完整报告链接。不用装 App、不用注册、不用约时间。
+
+为 **Merry Shipmas · Online (NERDCONF)** Linq 赛道 "ONE TEXT AWAY" 而作。
+
+## 演示
+
+[观看演示视频](demo/one-text-away-demo-v3.mp4)
+
+## 工作原理
+
+```
+iMessage/RCS/SMS ──▶ Linq ──message.received webhook──▶ POST /webhook
+                                                          │ 验签，立即回 200
+                                                          ▼
+                                              按联系人排队 → InterviewBot
+                                              入门分诊（目的/岗位/语言）
+                                              → 确定性面试状态机
+                                                （5 道题，每题至多 1 次追问）
+                                              → 量规评分 → 评分卡气泡
+                                                + /reports/<id> 富链接卡片
+                                                          │
+                              Linq ◀── POST /v3/chats/{id}/messages（幂等键）
+```
+
+- **状态机管流程，LLM 管措辞。** 问候 → 提问 → 追问 → 收尾全部确定性执行；模型只负责把每条气泡说自然（TASK 指令式提示词），行为可预测，mock 提供方能精确复现。
+- **一条短信完成入门。** 「练习，后端工程师，中文」/ "practice, Backend Engineer, English" 用启发式规则解析，不调模型、离线可用；只有缺岗位时才追问一句。
+- **细节打磨：** webhook 重复投递按 `event_id` 去重；按联系人串行处理；LLM 回合限时并有确定性兜底话术；30 分钟无响应礼貌收尾并对已答部分评分；会话落盘持久化（重启不丢）；退订关键词按 Linq 最佳实践静默处理；评分卡先发文本气泡，再发富链接卡片。
+- **双语面试：** 支持中文与英文，追问深度阈值针对两种语言分别调校。
+
+## 既有代码披露
+
+面试状态机、追问规则、量规评分与 LLM 提供方抽象移植自作者早先的 Twilio Voice AI Hackathon 2027 骨架（`interview.js`、`scoring.js`、`llm.js`）：移除了语音层（Conversation Relay、TTS、打断），气泡式回合、双语 mock 话术、入门分诊、Linq webhook/客户端、会话持久化、超时处理与报告页均为本赛事新增。
+
+## 本地运行（无需密钥）
+
+```bash
+npm run mock     # 带断言的完整模拟面试
+npm test         # 单元 + 集成测试
+npm start        # 服务监听 :3000；未设 LINQ_API_KEY 时，
+                 # 出站消息写入 data/outbox.jsonl（mock 模式）
+                 # 然后打开 http://localhost:3000/demo 看网页预览
+```
+
+## 部署
+
+任意带 HTTPS 与持久磁盘的 Node ≥20 主机均可；附带 `Dockerfile`（`/app/data` 为卷）。步骤：
+
+1. 按 `.env.example` 设置环境变量：`PUBLIC_BASE_URL`、`LINQ_API_KEY`、`LINQ_NUMBER`、`NODE_ENV=production`，以及 LLM 提供方（`LLM_PROVIDER=gemini|openai` + 密钥；`mock` 只能说罐头话术、给确定性分数，适合冒烟测试，不适合真实用户）。
+2. 创建 webhook 订阅（签名密钥只打印一次）：`node scripts/create-webhook-subscription.js`，然后设置 `LINQ_WEBHOOK_SECRET` 并重启。生产环境未配置密钥时 webhook 拒绝投递。
+3. 用 iPhone 给号码发短信跑一轮完整面试，检查 `GET /healthz` 显示 `linq: live`。
+
+## 目录结构
+
+```
+src/config.js     环境配置（+ 极简 .env 加载器）
+src/llm.js        mock / Gemini / OpenAI-compatible 提供方
+src/plans.js      入门解析 + 5 题计划模板（中/英）
+src/interview.js  确定性面试状态机
+src/scoring.js    量规评分、评分卡、报告渲染（md/html/json）
+src/linq.js       Linq 客户端、webhook 解析、验签、退订
+src/store.js      JSON 会话存储（原子写）
+src/bot.js        对话编排 + 空闲超时清扫
+src/server.js     HTTP：/webhook、/、/reports/<id>、/healthz
+scripts/          mock  harness、webhook 订阅创建
+test/             node:test 测试套件
+```
